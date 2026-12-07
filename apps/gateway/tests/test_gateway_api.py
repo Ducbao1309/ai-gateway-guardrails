@@ -128,3 +128,25 @@ async def test_admin_key_lifecycle_and_rate_limit(client):
     summary = await client.get("/admin/analytics/summary", headers=admin_headers)
     assert summary.status_code == 200
     assert summary.json()["total_requests"] >= 3
+
+
+def test_model_router_respects_explicit_provider_model():
+    from app.core.config import Settings
+    from app.services.router.model_router import ModelRouter
+
+    settings = Settings(
+        openai_api_key="sk-test-openai",
+        gemini_api_key="AIza-test-gemini",
+        groq_api_key="gsk-test-groq",
+        enable_mock_fallback=False,
+    )
+    router = ModelRouter(settings=settings)
+    msgs = [{"role": "user", "content": "Hello"}]
+
+    gemini_candidates = router.build_candidates("gemini-3.5-flash-lite", msgs)
+    assert gemini_candidates[0].provider.name == "gemini"
+    assert gemini_candidates[0].model == "gemini-3.5-flash-lite"
+
+    groq_candidates = router.build_candidates("qwen/qwen3.8-27b", msgs)
+    assert groq_candidates[0].provider.name == "groq"
+    assert groq_candidates[0].model == "qwen/qwen3.8-27b"

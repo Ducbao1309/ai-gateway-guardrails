@@ -80,18 +80,21 @@ class ModelRouter:
                 name="openai",
                 api_key=settings.openai_api_key,
                 base_url=settings.openai_base_url,
+                timeout_seconds=15.0,
             )
         if settings.gemini_api_key:
             providers["gemini"] = OpenAICompatibleProvider(
                 name="gemini",
                 api_key=settings.gemini_api_key,
                 base_url="https://generativelanguage.googleapis.com/v1beta/openai",
+                timeout_seconds=15.0,
             )
         if settings.groq_api_key:
             providers["groq"] = OpenAICompatibleProvider(
                 name="groq",
                 api_key=settings.groq_api_key,
                 base_url="https://api.groq.com/openai/v1",
+                timeout_seconds=15.0,
             )
         if settings.enable_mock_fallback or not providers:
             providers["mock-primary"] = MockProvider(name="mock-primary")
@@ -105,12 +108,24 @@ class ModelRouter:
         routing_policy: str,
     ) -> str:
         """Infer 'fast' or 'strong' tier based on policy and prompt complexity."""
-        if requested_model in {"gpt-4o", "gemini-2.5-pro", "mock-strong"}:
+        strong_models = {
+            "gpt-4o",
+            "gemini-2.5-pro",
+            "gemini-3.1-pro-preview",
+            "gemini-4-hydrogen",
+            "openai/gpt-oss-120b",
+            "mock-strong",
+        }
+        if requested_model in strong_models:
             return "strong"
         fast_models = {
             "gpt-4o-mini",
             "gemini-2.5-flash",
+            "gemini-3.5-flash-lite",
+            "gemini-3.8-flash",
             "llama-3.1-8b-instant",
+            "qwen/qwen3.8-27b",
+            "openai/gpt-oss-20b",
             "mock-fast",
         }
         if requested_model in fast_models:
@@ -138,29 +153,47 @@ class ModelRouter:
         tier = self.determine_tier(requested_model, messages, routing_policy)
         candidates: list[RouteCandidate] = []
 
-        if "openai" in self._providers:
-            model_name = requested_model if requested_model.startswith("gpt-") else (
-                "gpt-4o" if tier == "strong" else "gpt-4o-mini"
-            )
-            candidates.append(RouteCandidate(self._providers["openai"], model_name, tier))
+        provider_order = ["openai", "gemini", "groq"]
+        if requested_model.startswith("gemini-"):
+            provider_order = ["gemini", "openai", "groq"]
+        elif requested_model.startswith(("llama-", "qwen/", "openai/gpt-oss")):
+            provider_order = ["groq", "gemini", "openai"]
 
-        if "gemini" in self._providers:
-            model_name = requested_model if requested_model.startswith("gemini-") else (
-                "gemini-2.5-pro" if tier == "strong" else "gemini-2.5-flash"
-            )
-            candidates.append(RouteCandidate(self._providers["gemini"], model_name, tier))
+        gemini_model = (
+            requested_model
+            if requested_model.startswith("gemini-")
+            else "gemini-3.5-flash-lite"
+        )
+        groq_model = (
+            requested_model
+            if requested_model.startswith(("llama-", "qwen/", "openai/gpt-oss"))
+            else "qwen/qwen3.8-27b"
+        )
+        model_specs: dict[str, tuple[str, str]] = {
+            "openai": (
+                requested_model
+                if requested_model.startswith("gpt-")
+                else ("gpt-4o" if tier == "strong" else "gpt-4o-mini"),
+                tier,
+            ),
+            "gemini": (gemini_model, tier),
+            "groq": (groq_model, "fast"),
+        }
 
-        if "groq" in self._providers:
-            candidates.append(
-                RouteCandidate(self._providers["groq"], "llama-3.1-8b-instant", "fast")
-            )
+        for provider_name in provider_order:
+            provider = self._providers.get(provider_name)
+            if provider is not None:
+                model_name, candidate_tier = model_specs[provider_name]
+                candidates.append(RouteCandidate(provider, model_name, candidate_tier))
+                if provider_name == "gemini" and model_name != "gemini-3.5-flash-lite":
+                    candidates.append(
+                        RouteCandidate(provider, "gemini-3.5-flash-lite", "fast")
+                    )
 
-        if "mock-primary" in self._providers:
-            mock_model = "mock-strong" if tier == "strong" else "mock-fast"
-            candidates.append(RouteCandidate(self._providers["mock-primary"], mock_model, tier))
-        if "mock-fallback" in self._providers:
-            mock_model = "mock-strong" if tier == "strong" else "mock-fast"
-            candidates.append(RouteCandidate(self._providers["mock-fallback"], mock_model, tier))
+        for mock_name in ("mock-primary", "mock-fallback"):
+            if mock_name in self._providers:
+                mock_model = "mock-strong" if tier == "strong" else "mock-fast"
+                candidates.append(RouteCandidate(self._providers[mock_name], mock_model, tier))
 
         return candidates
 

@@ -123,10 +123,12 @@ export default function PlaygroundPage() {
             className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm"
           >
             <option value="auto">auto (Smart Router)</option>
+            <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option>
+            <option value="gemini-3.8-flash">gemini-3.8-flash</option>
+            <option value="qwen/qwen3.8-27b">qwen/qwen3.8-27b (Groq)</option>
+            <option value="gpt-4o-mini">gpt-4o-mini</option>
             <option value="mock-fast">mock-fast</option>
             <option value="mock-strong">mock-strong</option>
-            <option value="gpt-4o-mini">gpt-4o-mini</option>
-            <option value="gemini-2.5-flash">gemini-2.5-flash</option>
           </select>
         </div>
       </div>

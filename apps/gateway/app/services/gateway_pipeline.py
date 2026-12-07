@@ -381,7 +381,7 @@ async def process_chat_completion(
 
     if can_use_cache:
         await ctx.cache.store(
-            db, vkey.workspace_id, routed.tier, sanitized_messages, openai_payload
+            db, vkey.workspace_id, tier, sanitized_messages, openai_payload
         )
 
     latency_ms = int((time.perf_counter() - started) * 1000)

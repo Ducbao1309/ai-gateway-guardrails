@@ -85,11 +85,11 @@ async def list_models() -> dict:
     """List logical and upstream models exposed by AegisGate."""
     models = [
         "auto",
+        "gemini-3.5-flash-lite",
+        "gemini-3.8-flash",
+        "qwen/qwen3.8-27b",
         "gpt-4o-mini",
         "gpt-4o",
-        "gemini-2.5-flash",
-        "gemini-2.5-pro",
-        "llama-3.1-8b-instant",
         "mock-fast",
         "mock-strong",
     ]

@@ -6,6 +6,36 @@ Tài liệu kiến trúc chi tiết xem tại [docs/architecture.md](docs/archit
 
 ---
 
+## Kết quả Benchmark thực đo (Docker Stack + Live Gemini API)
+
+Đo bằng [run_benchmark.py](apps/gateway/benchmarks/run_benchmark.py) trên 30 request (5 cặp prompt diễn đạt lại lặp 3 vòng) qua stack Docker (`PostgreSQL` + `Redis` + `Gemini 3.5 Flash Lite`, `SEMANTIC_CACHE_THRESHOLD=0.92`):
+
+| Chỉ số | Kết quả đo thực tế |
+| :--- | :--- |
+| **Tổng số request** | `30` |
+| **Cache Hit Rate** | **`73.3%`** (`22/30` — gồm `20` L1 Exact Redis + `2` L2 Semantic PostgreSQL) |
+| **Độ trễ trung bình (Cache MISS — gọi LLM thật)** | `6,371.61 ms` |
+| **Độ trễ trung bình (Cache HIT)** | **`12.00 ms`** (**giảm `99.8%` độ trễ**) |
+| **Chi phí thực trả vs Tiết kiệm được** | Trả `$0.003194` — Tiết kiệm **`$0.008945`** (**`~73.7%`** chi phí API) |
+
+---
+
+## Ảnh chụp màn hình Demo
+
+### Playground — Gọi Live Gemini (`gemini-3.5-flash-lite`)
+![Playground Live Gemini](docs/screenshots/playground-gemini.jpg)
+
+### PII Guardrails — Che & khôi phục dữ liệu nhạy cảm (`API_KEY`, `EMAIL`, `PHONE`)
+![PII Redaction](docs/screenshots/playground-pii.png)
+
+### Prompt Injection Guardrails — Chặn tấn công trả HTTP 400
+![Prompt Injection Blocked](docs/screenshots/playground-injection.png)
+
+### Grafana Observability Dashboard (Prometheus Metrics)
+![Grafana Overview](docs/screenshots/grafana-overview.png)
+
+---
+
 ## Tính năng cốt lõi
 
 - **OpenAI-Compatible API (`POST /v1/chat/completions`, `GET /v1/models`):** Tương thích với SDK OpenAI và các ứng dụng ở Chặng 2 & Chặng 3; hỗ trợ cả chế độ thường và streaming (SSE).
@@ -85,7 +115,7 @@ docker compose up --build -d
 ```
 
 Các dịch vụ mặc định:
-- Gateway + Dashboard (qua Nginx): `http://localhost`
+- Gateway + Dashboard (qua Nginx): `http://localhost:8080`
 - Gateway API trực tiếp: `http://localhost:8000`
 - Dashboard trực tiếp: `http://localhost:3000`
 - Prometheus: `http://localhost:9090`
