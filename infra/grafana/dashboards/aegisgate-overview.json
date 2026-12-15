@@ -2,7 +2,7 @@
   "title": "AegisGate AI Gateway Overview",
   "uid": "aegisgate-overview",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "refresh": "10s",
   "panels": [
     {
@@ -10,28 +10,30 @@
       "type": "stat",
       "title": "Total Requests",
       "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
-      "targets": [{ "expr": "sum(aegis_requests_total)", "refId": "A" }]
+      "targets": [{ "expr": "sum(aegis_requests_total) or vector(0)", "instant": true, "refId": "A" }]
     },
     {
       "id": 2,
       "type": "stat",
       "title": "Cache Hit Rate",
       "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
-      "targets": [{ "expr": "sum(aegis_cache_hits_total{status!=\"MISS\"}) / clamp_min(sum(aegis_cache_hits_total), 1)", "refId": "A" }]
+      "fieldConfig": { "defaults": { "unit": "percentunit", "decimals": 1 } },
+      "targets": [{ "expr": "(sum(aegis_cache_hits_total{status!=\"MISS\"}) or vector(0)) / clamp_min(sum(aegis_cache_hits_total) or vector(0), 1)", "instant": true, "refId": "A" }]
     },
     {
       "id": 3,
       "type": "stat",
       "title": "Total Cost Saved (USD)",
       "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
-      "targets": [{ "expr": "sum(aegis_saved_usd_total)", "refId": "A" }]
+      "fieldConfig": { "defaults": { "unit": "currencyUSD", "decimals": 6 } },
+      "targets": [{ "expr": "sum(aegis_saved_usd_total) or vector(0)", "instant": true, "refId": "A" }]
     },
     {
       "id": 4,
       "type": "stat",
       "title": "PII Redactions",
       "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
-      "targets": [{ "expr": "sum(aegis_pii_redactions_total)", "refId": "A" }]
+      "targets": [{ "expr": "sum(aegis_pii_redactions_total) or vector(0)", "instant": true, "refId": "A" }]
     },
     {
       "id": 5,
