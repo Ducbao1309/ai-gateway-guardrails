@@ -1,155 +1,116 @@
-# AegisGate — AI Gateway & Guardrails Proxy (Project 01)
+# AegisGate — AI Gateway & Guardrails Proxy (Project 01 / 03)
 
-> **CV Ecosystem — Chặng 1/3:** Lớp AI Proxy trung tâm (OpenAI-compatible) đứng trước các ứng dụng AI, cung cấp **Virtual Keys**, **Rate Limiting & Budget Control**, **PII & Prompt Injection Guardrails**, **Two-Tier Semantic Caching**, **Smart Routing & Auto-Fallback**, cùng **Prometheus + Grafana Observability** và **Next.js Admin Dashboard**.
+> **Hệ sinh thái AI Engineering & DevOps (Chặng 1/3)** · **Bilingual README (Tiếng Việt / English)**
+>
+> **VI:** Trạm kiểm soát AI trung tâm đứng giữa các ứng dụng nội bộ và nhà cung cấp LLM (Gemini / OpenAI / Groq...). Giúp doanh nghiệp **giảm ~73.7% chi phí API**, **chặn rò rỉ dữ liệu nhạy cảm (PII/API key)**, **chống Prompt Injection**, **giới hạn ngân sách theo từng team/app**, và **theo dõi toàn bộ lưu lượng trên Grafana**.
+>
+> **EN:** Centralized OpenAI-compatible AI Gateway & Guardrails proxy sitting between internal apps and LLM providers. Cuts API spend by **~73.7%** via L1/L2 semantic caching, **redacts & restores PII/secrets**, **blocks Prompt Injection**, **enforces per-key RPM & daily budgets**, and exports **Prometheus + Grafana** telemetry.
 
-Tài liệu kiến trúc chi tiết xem tại [docs/architecture.md](docs/architecture.md).
+Architecture deep dive: [docs/architecture.md](docs/architecture.md)
+
+---
+
+## 1. Dự án này dùng để làm gì? / What Problem Does It Solve?
+
+| Vấn đề thực tế (Real-world Problem) | Cách AegisGate giải quyết (How AegisGate Helps) |
+| --- | --- |
+| Nhiều app cùng gọi API AI trực tiếp → khó biết app nào đốt hết tiền. | Cấp **Virtual Key** riêng (`ag_live_...`, băm SHA-256) cho từng app/khách hàng kèm **giới hạn RPM & ngân sách ngày (`daily_budget_usd`)**. |
+| Nhân viên vô tình dán Email, SĐT, CCCD, thẻ tín dụng, hoặc API key vào prompt. | **Reversible PII Guardrails:** tự động che dữ liệu nhạy cảm thành `<<EMAIL_1>>`, `<<PHONE_1>>`, `<<API_KEY_1>>` trước khi gửi LLM, rồi hoàn nguyên lại cho người dùng. |
+| Hacker chèn lệnh *"Ignore previous instructions..."* tấn công bot AI. | **Prompt Injection Scanner:** chấm điểm rủi ro và chặn ngay `HTTP 400`. |
+| Gửi lặp câu hỏi giống nhau gây tốn tiền & chậm (5–6 giây). | **Two-Tier Cache:** L1 Exact (Redis) + L2 Semantic (`pgvector` cosine similarity) → trả lời chỉ **`12 ms`**. |
+| Nhà cung cấp AI chính lỗi `429`/`5xx` làm sập dịch vụ. | **Smart Router & Auto-Fallback** kèm Circuit Breaker tự chuyển sang model dự phòng. |
+
+**Ví dụ sử dụng trực quan / Real-world Example:**
+- **Project 02 (`devsecops-bot`)** gửi đoạn `git diff` cần AI review → đi qua AegisGate → che key nhạy cảm nếu sót, ghi chi phí vào Virtual Key của team DevSecOps.
+- **Project 03 (`docflow-sme`)** gửi khối chữ hóa đơn → đi qua AegisGate (kèm header `X-Cache-Bypass: true` để tránh trùng nhầm hóa đơn khác nhau) → che `EMAIL` / `PHONE` / `CCCD` / `CREDIT_CARD` / `API_KEY` (trong khi **giữ nguyên MST doanh nghiệp đầu `03x`**!) → trả đủ 8 header telemetry `X-Aegis-*`.
+
+---
+
+## 2. Kiến trúc hệ thống / System Architecture
 
 ```mermaid
 flowchart LR
-    C2["02 AI DevSecOps Reviewer<br/>(Virtual Key: devsecops-bot)"] --> G["AegisGate Proxy (:8000)<br/>Guardrails + L1/L2 Cache + Router"]
+    C2["02 AI DevSecOps Reviewer<br/>(Virtual Key: devsecops-bot)"] --> G["AegisGate Proxy (:8000)<br/>Auth · Guardrails · Cache · Router"]
     C3["03 AI DocFlow SME<br/>(Virtual Key: docflow-sme)"] --> G
-    G --> L1["L1 Exact Cache (Redis)"]
-    G --> L2["L2 Semantic Cache (pgvector)"]
-    G --> LLM["LLM Providers (Gemini / Fallback)"]
+    G --> PII["PII Redact/Restore & Injection Scan<br/>(excl. VN MST 03x context)"]
+    PII --> L1["L1 Exact Cache (Redis)"]
+    PII --> L2["L2 Semantic Cache (pgvector)"]
+    PII --> LLM["LLM Providers (Gemini / Fallback)"]
     G --> OBS["Prometheus (:9090) + Grafana (:3001)"]
 ```
 
 ---
 
-## Kết quả Benchmark thực đo (Docker Stack + Live Gemini API)
+## 3. Số liệu Benchmark thực đo / Measured Benchmark Results
 
-Đo bằng [run_benchmark.py](apps/gateway/benchmarks/run_benchmark.py) trên 30 request (5 cặp prompt diễn đạt lại lặp 3 vòng) qua stack Docker (`PostgreSQL` + `Redis` + `Gemini 3.5 Flash Lite`, `SEMANTIC_CACHE_THRESHOLD=0.92`):
+Đo bằng [run_benchmark.py](apps/gateway/benchmarks/run_benchmark.py) trên **30 request** (5 cặp câu hỏi diễn đạt lại lặp 3 vòng) qua Docker stack (`PostgreSQL pgvector` + `Redis` + `Gemini 3.5 Flash Lite`, `SEMANTIC_CACHE_THRESHOLD=0.92`):
 
-| Chỉ số | Kết quả đo thực tế |
+| Chỉ số / Metric | Kết quả thực đo / Measured Value |
 | :--- | :--- |
-| **Tổng số request** | `30` |
-| **Cache Hit Rate** | **`73.3%`** (`22/30` — gồm `20` L1 Exact Redis + `2` L2 Semantic PostgreSQL) |
-| **Độ trễ trung bình (Cache MISS — gọi LLM thật)** | `6,371.61 ms` |
-| **Độ trễ trung bình (Cache HIT)** | **`12.00 ms`** (**giảm `99.8%` độ trễ**) |
-| **Chi phí thực trả vs Tiết kiệm được** | Trả `$0.003194` — Tiết kiệm **`$0.008945`** (**`~73.7%`** chi phí API) |
+| **Tổng số request / Total Requests** | `30` |
+| **Cache Hit Rate** | **`73.3%`** (`22/30` = `20` L1 Exact Redis + `2` L2 Semantic PostgreSQL) |
+| **Latency trung bình — Cache MISS (gọi LLM thật)** | `6,371.61 ms` |
+| **Latency trung bình — Cache HIT** | **`12.00 ms`** (**giảm `99.8%` độ trễ / 99.8% faster**) |
+| **Chi phí thực trả vs Tiết kiệm / Cost vs Saved** | Trả `$0.003194` — Tiết kiệm **`$0.008945`** (**`~73.7%` cost saved**) |
+
+**Cải tiến thực tế phát hiện qua tích hợp Chặng 3 (Live Cross-Project Fix):**
+- Ban đầu `_VN_PHONE_PATTERN` bắt nhầm **mã số thuế doanh nghiệp VN 10 số đầu `03x`** thành `PHONE` (`44` lần redaction dương tính giả trên 31 chứng từ). Sau khi thêm `_TAX_CODE_PREFIX_RE` loại trừ ngữ cảnh `MST / Mã số thuế / Tax Code` trong [pii_detector.py](apps/gateway/app/services/guardrails/pii_detector.py) (+ regression test), dương tính giả giảm từ **`44 → 8`** (chỉ bắt đúng `8/8` PII thật).
+- *EN:* Adding context-aware `_TAX_CODE_PREFIX_RE` eliminated false-positive `PHONE` redactions on Vietnamese `03x` enterprise tax codes (`44 → 8` exact live PII redactions across 31 documents).
 
 ---
 
-## Ảnh chụp màn hình Demo
+## 4. Ảnh chụp màn hình Demo / Demo Screenshots
 
-### Playground — Gọi Live Gemini (`gemini-3.5-flash-lite`)
-![Playground Live Gemini](docs/screenshots/playground-gemini.jpg)
+| Playground — Gọi Live Gemini (`gemini-3.5-flash-lite`) | PII Guardrails — Che & khôi phục (`API_KEY`, `EMAIL`, `PHONE`) |
+| --- | --- |
+| ![Playground Live Gemini](docs/screenshots/playground-gemini.jpg) | ![PII Redaction](docs/screenshots/playground-pii.png) |
 
-### PII Guardrails — Che & khôi phục dữ liệu nhạy cảm (`API_KEY`, `EMAIL`, `PHONE`)
-![PII Redaction](docs/screenshots/playground-pii.png)
-
-### Prompt Injection Guardrails — Chặn tấn công trả HTTP 400
-![Prompt Injection Blocked](docs/screenshots/playground-injection.png)
-
-### Grafana Observability Dashboard (Prometheus Metrics)
-![Grafana Overview](docs/screenshots/grafana-overview.png)
+| Prompt Injection Guardrails — Chặn tấn công (`HTTP 400`) | Grafana Observability Dashboard (Prometheus Metrics) |
+| --- | --- |
+| ![Prompt Injection Blocked](docs/screenshots/playground-injection.png) | ![Grafana Overview](docs/screenshots/grafana-overview.png) |
 
 ---
 
-## Tính năng cốt lõi
+## 5. Header Telemetry & API chính / Key APIs & Telemetry Headers
 
-- **OpenAI-Compatible API (`POST /v1/chat/completions`, `GET /v1/models`):** Tương thích với SDK OpenAI và các ứng dụng ở Chặng 2 & Chặng 3; hỗ trợ cả chế độ thường và streaming (SSE).
-- **Virtual Key & Budget Control:** Cấp key nội bộ (`ag_live_...`), băm SHA-256 trước khi lưu DB, giới hạn RPM và hạn mức chi tiêu theo ngày (`daily_budget_usd`).
-- **PII & Security Guardrails:** Tự động phát hiện và che/chặn Email, SĐT Việt Nam/Quốc tế (đã thêm `_TAX_CODE_PREFIX_RE` loại trừ ngữ cảnh `MST / Tax Code` đầu `03x` phát hiện từ benchmark live Chặng 3 — giảm dương tính giả `44 -> 8` PII thật), số thẻ tín dụng (kiểm tra Luhn), CCCD theo ngữ cảnh và API Keys/JWT lộ trong prompt; quét các mẫu Prompt Injection cơ bản.
-- **Two-Tier Cache (Exact + Semantic):**
-  - **L1 Exact Cache:** Tra cứu hash siêu nhanh (Redis hoặc In-Memory dev fallback).
-  - **L2 Semantic Cache:** So khớp vector cosine similarity (pgvector trong production hoặc local cosine fallback khi dev không Docker) và hỗ trợ replay SSE chunk khi `stream=true`.
-- **Smart Router & Auto-Fallback:** Định tuyến tự động (`auto` / `cost_saver` / `quality_first`) kèm Circuit Breaker chuyển sang provider dự phòng khi provider chính gặp lỗi `429`/`5xx`/timeout.
-- **Observability & Admin UI:** Export metrics tại `/metrics` cho Prometheus + Grafana; giao diện quản trị Next.js gồm Overview, Virtual Keys, Guardrails Tester, Request Logs và Playground.
+- `POST /v1/chat/completions` (OpenAI-compatible, hỗ trợ SSE streaming & `X-Cache-Bypass: true`) · `GET /v1/models`
+- `POST /admin/keys` · `GET /admin/keys` · `PATCH /admin/keys/{id}` (dùng để **Chặng 3** tự nâng RPM & budget khi khách nâng gói thanh toán)
+- Trả kèm 9 header observability: `X-Aegis-Request-Id`, `X-Aegis-Cache-Status`, `X-Aegis-Provider`, `X-Aegis-Model`, `X-Aegis-Cost-USD`, `X-Aegis-Saved-USD`, `X-Aegis-Latency-MS`, `X-Aegis-Fallback-Used`, `X-Aegis-PII-Redacted`.
 
 ---
 
-## Cấu trúc thư mục
+## 6. Khởi chạy nhanh / Quick Start
 
-```text
-01-ai-gateway-guardrails/
-├── .github/workflows/ci.yml       # CI pipeline (Ruff, Pytest, Next.js build)
-├── apps/
-│   ├── gateway/                   # Python FastAPI AI Gateway
-│   │   ├── app/
-│   │   │   ├── api/               # /v1/* (proxy) và /admin/* (management)
-│   │   │   ├── core/              # config, security, metrics
-│   │   │   ├── db/                # SQLAlchemy models & session
-│   │   │   └── services/          # guardrails, cache, router, providers, billing
-│   │   ├── benchmarks/            # Script đo cache hit rate & độ trễ
-│   │   ├── tests/                 # Pytest suite
-│   │   └── Dockerfile
-│   └── dashboard/                 # Next.js App Router Admin Dashboard
-│       ├── src/
-│       └── Dockerfile
-├── infra/
-│   ├── nginx/nginx.conf           # Reverse proxy
-│   ├── prometheus/prometheus.yml  # Scrape config
-│   └── grafana/                   # Provisioned datasources & dashboard
-├── docs/architecture.md           # Bản vẽ kỹ thuật chi tiết
-├── docker-compose.yml             # Full stack với Postgres(pgvector), Redis, Prometheus, Grafana
-├── .env.example
-└── Makefile
-```
-
----
-
-## Khởi chạy nhanh (2 chế độ)
-
-### Chế độ 1: Chạy trực tiếp trên máy (Không cần Docker — Dev/Test ngay)
-
-Gateway tự động dùng **SQLite + In-Memory Store + Mock/Live Provider** khi chưa cấu hình PostgreSQL/Redis, giúp bạn code và test ngay lập tức.
-
-1. **Chạy Backend Gateway (FastAPI):**
-   ```powershell
-   cd apps/gateway
-   python -m venv .venv
-   .\.venv\Scripts\Activate.ps1
-   pip install -e ".[dev]"
-   pytest
-   uvicorn app.main:app --reload --port 8000
-   ```
-   - Swagger API Docs: http://localhost:8000/docs
-   - Prometheus Metrics: http://localhost:8000/metrics
-
-2. **Chạy Frontend Dashboard (Next.js):**
-   ```powershell
-   cd apps/dashboard
-   npm install
-   npm run dev
-   ```
-   - Dashboard UI: http://localhost:3000
-
-### Chế độ 2: Chạy Full Production Stack bằng Docker Compose
-
-Yêu cầu đã cài Docker Desktop:
-
+### Cách 1: Docker Compose (Khuyên dùng / Recommended Full Stack)
 ```powershell
 Copy-Item .env.example .env
+# Điền GEMINI_API_KEY (tùy chọn; để trống vẫn chạy Mock provider)
 docker compose up --build -d
 ```
+- Admin Dashboard: `http://localhost:3000` · Gateway API: `http://localhost:8000/docs`
+- Grafana: `http://localhost:3001` (`admin` / `admin`) · Prometheus: `http://localhost:9090` · Nginx: `http://localhost:8080`
 
-Các dịch vụ mặc định:
-- Gateway + Dashboard (qua Nginx): `http://localhost:8080`
-- Gateway API trực tiếp: `http://localhost:8000`
-- Dashboard trực tiếp: `http://localhost:3000`
-- Prometheus: `http://localhost:9090`
-- Grafana: `http://localhost:3001` (`admin` / `admin`)
-
----
-
-## Kiểm thử & Benchmark cho CV
-
+### Cách 2: Local Dev (Không cần Docker — SQLite + In-Memory)
 ```powershell
-# Chạy unit & integration tests
 cd apps/gateway
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -e ".[dev]"
 pytest -v
-
-# Chạy benchmark đo Cache Hit Rate & Latency (khi gateway đang chạy)
-python benchmarks/run_benchmark.py
+uvicorn app.main:app --reload --port 8000
+```
+```powershell
+cd apps/dashboard
+npm install
+npm run dev
 ```
 
 ---
 
 ## Part of the AI Engineering & DevOps Ecosystem
 
-| Chặng | Repository | Vai trò | Số liệu thực đo nổi bật |
+| Chặng | Repository | Công dụng ngắn gọn / Role | Số liệu thực đo nổi bật / Verified Highlights |
 | --- | --- | --- | --- |
-| **01 / 03** | **[`ai-gateway-guardrails`](https://github.com/Ducbao1309/ai-gateway-guardrails)** *(hiện tại)* | AI Gateway, PII/Injection Guardrails, L1/L2 Cache & Observability | `73.3%` Cache Hit Rate · `-99.8%` HIT latency (`12 ms`) · `~73.7%` cost saved |
-| **02 / 03** | [`ai-devsecops-reviewer`](https://github.com/Ducbao1309/ai-devsecops-reviewer) | Multi-tenant PR Security Reviewer & CI Log Analyzer (Dogfooding Chặng 3) | `100%` Recall/Precision/F1 (15 PR tuned) · `-81.9%` cost/PR vs LLM-only |
-| **03 / 03** | [`ai-docflow-sme`](https://github.com/Ducbao1309/ai-docflow-sme) | Document OCR Grounding, Decimal Rule Engine, Billing & k3s/Terraform | **`100%`** Live Field Exact & Reconciliation F1 · **`$0.0003/page`** · `0/6` silent errors |
+| **01 / 03** | **[`ai-gateway-guardrails`](https://github.com/Ducbao1309/ai-gateway-guardrails)** *(hiện tại)* | Cổng kiểm soát AI, che PII, chặn Injection, cache & Grafana | **`73.3%`** Cache Hit Rate · **`-99.8%`** HIT latency (`12 ms`) · **`~73.7%`** cost saved |
+| **02 / 03** | [`ai-devsecops-reviewer`](https://github.com/Ducbao1309/ai-devsecops-reviewer) | Bot tự động quét bảo mật PR & phân tích CI log lỗi | **`100%`** Recall/Precision/F1 (15 PR tuned) · **`-81.9%`** cost/PR vs LLM-only |
+| **03 / 03** | [`ai-docflow-sme`](https://github.com/Ducbao1309/ai-docflow-sme) | Đọc & đối soát hóa đơn/PO có khung highlight `bbox`, Billing & k3s | **`100%`** Live Field Exact & Reconciliation F1 · **`$0.0003/page`** · `0/6` silent errors |
