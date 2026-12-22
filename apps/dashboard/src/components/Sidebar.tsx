@@ -59,7 +59,7 @@ export function Sidebar() {
       </div>
 
       <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-3 text-xs text-slate-400">
-        <div className="font-medium text-slate-300 mb-1">Project 01 / 03</div>
+        <div className="font-medium text-slate-300 mb-1">Enterprise AI Gateway</div>
         <div>OpenAI-compatible proxy with Two-Tier Semantic Cache &amp; PII Guardrails.</div>
       </div>
     </aside>

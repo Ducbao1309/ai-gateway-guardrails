@@ -94,7 +94,7 @@ export default function VirtualKeysPage() {
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="e.g. Chặng 2 DevSecOps Bot"
+            placeholder="e.g. Production DevSecOps Bot"
             className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
           />
         </div>

@@ -81,7 +81,7 @@ export default function OverviewPage() {
 
       {error && (
         <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-200">
-          Could not reach Gateway API: {error}. Ensure FastAPI is running on port 8000.
+          Could not reach Gateway API: {error}. Ensure the AegisGate API service is running.
         </div>
       )}
 
