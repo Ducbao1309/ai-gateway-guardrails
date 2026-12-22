@@ -2,7 +2,28 @@
 @tailwind components;
 @tailwind utilities;
 
+html,
 body {
-  background-color: #020617;
-  color: #f1f5f9;
+  background-color: #05080b;
+  color: #f4f7f9;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+.obsidian-bg {
+  background-color: #05080b;
+  background-image:
+    radial-gradient(ellipse 75% 40% at 65% -12%, rgba(16, 185, 129, 0.14), transparent 68%),
+    radial-gradient(ellipse 40% 30% at 10% 5%, rgba(20, 184, 166, 0.08), transparent 68%),
+    radial-gradient(rgba(148, 163, 184, 0.075) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 24px 24px;
+}
+
+.glass-panel {
+  background: linear-gradient(180deg, rgba(15, 22, 27, 0.88) 0%, rgba(10, 15, 19, 0.92) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
