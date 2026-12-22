@@ -4,6 +4,16 @@
 
 Tài liệu kiến trúc chi tiết xem tại [docs/architecture.md](docs/architecture.md).
 
+```mermaid
+flowchart LR
+    C2["02 AI DevSecOps Reviewer<br/>(Virtual Key: devsecops-bot)"] --> G["AegisGate Proxy (:8000)<br/>Guardrails + L1/L2 Cache + Router"]
+    C3["03 AI DocFlow SME<br/>(Virtual Key: docflow-sme)"] --> G
+    G --> L1["L1 Exact Cache (Redis)"]
+    G --> L2["L2 Semantic Cache (pgvector)"]
+    G --> LLM["LLM Providers (Gemini / Fallback)"]
+    G --> OBS["Prometheus (:9090) + Grafana (:3001)"]
+```
+
 ---
 
 ## Kết quả Benchmark thực đo (Docker Stack + Live Gemini API)
@@ -40,7 +50,7 @@ Tài liệu kiến trúc chi tiết xem tại [docs/architecture.md](docs/archit
 
 - **OpenAI-Compatible API (`POST /v1/chat/completions`, `GET /v1/models`):** Tương thích với SDK OpenAI và các ứng dụng ở Chặng 2 & Chặng 3; hỗ trợ cả chế độ thường và streaming (SSE).
 - **Virtual Key & Budget Control:** Cấp key nội bộ (`ag_live_...`), băm SHA-256 trước khi lưu DB, giới hạn RPM và hạn mức chi tiêu theo ngày (`daily_budget_usd`).
-- **PII & Security Guardrails:** Tự động phát hiện và che/chặn Email, SĐT Việt Nam/Quốc tế, số thẻ tín dụng (kiểm tra Luhn), CCCD theo ngữ cảnh và API Keys/JWT lộ trong prompt; quét các mẫu Prompt Injection cơ bản.
+- **PII & Security Guardrails:** Tự động phát hiện và che/chặn Email, SĐT Việt Nam/Quốc tế (đã thêm `_TAX_CODE_PREFIX_RE` loại trừ ngữ cảnh `MST / Tax Code` đầu `03x` phát hiện từ benchmark live Chặng 3 — giảm dương tính giả `44 -> 8` PII thật), số thẻ tín dụng (kiểm tra Luhn), CCCD theo ngữ cảnh và API Keys/JWT lộ trong prompt; quét các mẫu Prompt Injection cơ bản.
 - **Two-Tier Cache (Exact + Semantic):**
   - **L1 Exact Cache:** Tra cứu hash siêu nhanh (Redis hoặc In-Memory dev fallback).
   - **L2 Semantic Cache:** So khớp vector cosine similarity (pgvector trong production hoặc local cosine fallback khi dev không Docker) và hỗ trợ replay SSE chunk khi `stream=true`.
@@ -133,3 +143,13 @@ pytest -v
 # Chạy benchmark đo Cache Hit Rate & Latency (khi gateway đang chạy)
 python benchmarks/run_benchmark.py
 ```
+
+---
+
+## Part of the AI Engineering & DevOps Ecosystem
+
+| Chặng | Repository | Vai trò | Số liệu thực đo nổi bật |
+| --- | --- | --- | --- |
+| **01 / 03** | **[`ai-gateway-guardrails`](https://github.com/Ducbao1309/ai-gateway-guardrails)** *(hiện tại)* | AI Gateway, PII/Injection Guardrails, L1/L2 Cache & Observability | `73.3%` Cache Hit Rate · `-99.8%` HIT latency (`12 ms`) · `~73.7%` cost saved |
+| **02 / 03** | [`ai-devsecops-reviewer`](https://github.com/Ducbao1309/ai-devsecops-reviewer) | Multi-tenant PR Security Reviewer & CI Log Analyzer (Dogfooding Chặng 3) | `100%` Recall/Precision/F1 (15 PR tuned) · `-81.9%` cost/PR vs LLM-only |
+| **03 / 03** | [`ai-docflow-sme`](https://github.com/Ducbao1309/ai-docflow-sme) | Document OCR Grounding, Decimal Rule Engine, Billing & k3s/Terraform | **`100%`** Live Field Exact & Reconciliation F1 · **`$0.0003/page`** · `0/6` silent errors |

@@ -25,6 +25,10 @@ _EMAIL_PATTERN = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b
 _VN_PHONE_PATTERN = re.compile(
     r"(?<!\d)(?:\+84[.\-\s]?|0)(?:3|5|7|8|9)(?:[.\-\s]?\d){8}(?!\d)"
 )
+_TAX_CODE_PREFIX_RE = re.compile(
+    r"(?i)(?:\bmst(?:\s+(?:mua|bán|bên\s*[ab]))?|\bmã\s*số\s*thuế|"
+    r"\btax\s*(?:code|id|no\.?)?)\s*[:#\-]?\s*$"
+)
 _CARD_CANDIDATE_PATTERN = re.compile(r"(?<!\d)(?:\d[ -]?){13,19}(?!\d)")
 _CCCD_CONTEXT_PATTERN = re.compile(
     r"(?i)(?:cccd|cmnd|căn cước|citizen\s*id|id\s*card)\s*[:#\-]?\s*(\d{12})\b"
@@ -84,7 +88,14 @@ def redact_pii_text(
 
     working = _CARD_CANDIDATE_PATTERN.sub(_card_replacer, working)
     working = _EMAIL_PATTERN.sub(lambda m: _register("EMAIL", m.group(0)), working)
-    working = _VN_PHONE_PATTERN.sub(lambda m: _register("PHONE", m.group(0)), working)
+
+    def _phone_replacer(match: re.Match[str]) -> str:
+        prefix = working[max(0, match.start() - 32) : match.start()]
+        if _TAX_CODE_PREFIX_RE.search(prefix):
+            return match.group(0)
+        return _register("PHONE", match.group(0))
+
+    working = _VN_PHONE_PATTERN.sub(_phone_replacer, working)
 
     def _cccd_replacer(match: re.Match[str]) -> str:
         full_match = match.group(0)

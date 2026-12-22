@@ -50,3 +50,24 @@ def test_prompt_injection_scanner_flags_high_risk():
     assert attack.is_blocked is True
     assert "ignore_instructions" in attack.matched_rules
     assert "system_prompt_exfiltration" in attack.matched_rules
+
+
+def test_vn_tax_codes_starting_with_03x_are_not_redacted_as_phone():
+    tax_only = (
+        "MST: 0319900112\n"
+        "Buyer Tax: 0312345678\n"
+        "Tax Code: 0312224445\n"
+        "Mã số thuế: 0312226667\n"
+    )
+    tax_res = redact_pii_text(tax_only)
+    assert "PHONE" not in tax_res.detected_types
+    assert "0319900112" in tax_res.redacted_text
+    assert "0312345678" in tax_res.redacted_text
+    assert "0312224445" in tax_res.redacted_text
+    assert "0312226667" in tax_res.redacted_text
+
+    mixed = "MST: 0319900112 | SĐT: 0387654321"
+    mixed_res = redact_pii_text(mixed)
+    assert mixed_res.detected_types == ["PHONE"]
+    assert "0319900112" in mixed_res.redacted_text
+    assert "0387654321" not in mixed_res.redacted_text
